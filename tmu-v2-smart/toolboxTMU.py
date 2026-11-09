@@ -371,12 +371,14 @@ def harmonicParser(inputArg):
 def harmonicParserPM2100(getHarmA, getHarmB, getHarmC):
     try: 
         inputList = [getHarmA, getHarmB, getHarmC]
-        outputList = []
+        outputList = [[], [], []]
         for i in range(0, 3):
             registers = inputList[i].registers
             for j in range(15):
                 index = j * 6
                 value = float32Handler(registers[index:index + 2])
+                if math.isnan(value):
+                    value = 0.0
                 outputList[i].append(value)
     except:
         outputList = [[0]*16, [0]*16, [0]*16]

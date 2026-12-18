@@ -393,7 +393,7 @@ def main():
                 except Timeout:
                     if infoMsg == True: print("1D|e: API Message Timeout")
                 except RequestException as e:
-                    if infoMsg == True: print("1D|%s" % Argument)
+                    if infoMsg == True: print("1D|%s" % e)
                     if infoMsg == True: print("1D|e: API Message Error")
             #print("Send Telegram Lhooo")
             tele = list(filter(None, msgEvent))

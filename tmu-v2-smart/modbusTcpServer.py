@@ -119,8 +119,14 @@ def gatherValues():
     cursor = db.cursor()
     sql = "SELECT * FROM reading_data ORDER BY data_id DESC LIMIT 1"
     cursor.execute(sql)
-    result = cursor.fetchall()
-    listResult = list(result[0])
+    # result = cursor.fetchall()
+    # listResult = list(result[0])
+    result = cursor.fetchone()
+    if result is None:
+        cursor.close()
+        db.commit()
+        return None
+    listResult = list(result)
     listResult.pop(0)
     listResult.pop(0)
 
@@ -137,6 +143,10 @@ def gatherValues():
         LIMIT 1
     """)
     Iavg = cursor.fetchone()
+    if param is None or Iavg is None:
+        cursor.close()
+        db.commit()
+        return None
 
     inputArg = [*param, Iavg[0]]
     efficiency = efficiencyParser(inputArg)
@@ -203,9 +213,15 @@ async def update_register_values():
     while True:
         new_values = gatherValues()
         #print(new_values)
-        store.setValues(3, 0, new_values)  # 3 = Holding Register
-        log.debug(f"register values updated: {new_values}")
-        log.debug(f"register values updated")
+        # store.setValues(3, 0, new_values)  # 3 = Holding Register
+        # log.debug(f"register values updated: {new_values}")
+        # log.debug(f"register values updated")
+        if new_values is not None:
+            store.setValues(3, 0, new_values)  # 3 = Holding Register
+            log.debug(f"register values updated: {new_values}")
+        else:
+            print("4D|Waiting for reading data")
+            log.warning("No data available to update register values.")
 
         print("4T|%s" % datetime.datetime.now())
         # print("4D|Still Running")

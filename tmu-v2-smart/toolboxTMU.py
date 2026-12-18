@@ -335,24 +335,34 @@ def efficiencyParser(inputArg):
         return 0
 
 def signedInt16Handler(data):
-    if data > (math.pow(2, 16))/2:
-        data = data - math.pow(2, 16)
-    else:
-        data = data
-    return data
+    # if data > (math.pow(2, 16))/2:
+    #     data = data - math.pow(2, 16)
+    # else:
+    #     data = data
+    # return data
+    return data - 65536 if data >= 32768 else data
 
 def signedInt32Handler(dataset):
-    hexData = [hex(member)[2:] for member in dataset]
-    idata = [0]*int(len(dataset)/2)
-    for i in range(0, len(hexData)): 
-        while len(hexData[i]) < 4: hexData[i] = "0" + hexData[i]
-    for i in range(0, int(len(hexData)/2)):
-        tempData = int((hexData[i*2+1] + hexData[i*2]),16)
-        if tempData > (math.pow(2, 32))/2:
-            idata[i] = tempData - math.pow(2, 32)
-        else:
-            idata[i] = tempData
-    return idata
+    # hexData = [hex(member)[2:] for member in dataset]
+    # idata = [0]*int(len(dataset)/2)
+    # for i in range(0, len(hexData)): 
+    #     while len(hexData[i]) < 4: hexData[i] = "0" + hexData[i]
+    # for i in range(0, int(len(hexData)/2)):
+    #     tempData = int((hexData[i*2+1] + hexData[i*2]),16)
+    #     if tempData > (math.pow(2, 32))/2:
+    #         idata[i] = tempData - math.pow(2, 32)
+    #     else:
+    #         idata[i] = tempData
+    # return idata
+    result = []
+    if len(dataset) % 2:
+        raise ValueError("Invalid dataset length. Must be even.")
+    for i in range(0, len(dataset), 2):
+        value = (dataset[i + 1] << 16) | dataset[i]
+        if value >= 2147483648:  # 2**31
+            value -= 4294967296  # 2**32
+        result.append(value)
+    return result
 
 def unsignedInt32Handler(dataset):
     hexData = [hex(member)[2:] for member in dataset]

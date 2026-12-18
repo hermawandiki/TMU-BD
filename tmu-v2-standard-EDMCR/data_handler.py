@@ -225,26 +225,36 @@ def main():
                 i = i + 1
         if debugMsg == True: print("1D|11 Check state changes - send API & Tele")
         if prevStat != currentStat or prevTrip != currentTrip:
+            cursor.execute(sqlLibrary.sqlUpdateTransformerStatus, currentStat)
+            cursor.execute(sqlLibrary.sqlUpdateTripStatus, currentTrip)
+            cursor.execute(sqlLibrary.sqlUpdateTrafoStat, (maxStat,))
+            db.commit()
             for payload in msgAPI:
                 if payload == None:
                     continue
                 try:
                     response = requests.post(API_URL, json=payload, timeout=2)
                     response.raise_for_status()
-                    if infoMsg == True: print("1D|%s" % response.json())
+                    # if infoMsg == True: print("1D|%s" % response.json())
                     if infoMsg == True: print("1D|Alert sent to API successfully")
-                except Timeout:
+                # except Timeout:
+                #     if infoMsg == True: print("1D|e: API Message Timeout")
+                # except RequestException as e:
+                #     if infoMsg == True: print("1D|%s" % Argument)
+                #     if infoMsg == True: print("1D|e: API Message Error")
+                except requests.exceptions.Timeout:
                     if infoMsg == True: print("1D|e: API Message Timeout")
-                except RequestException as e:
-                    if infoMsg == True: print("1D|%s" % Argument)
-                    if infoMsg == True: print("1D|e: API Message Error")
+                except requests.exceptions.ConnectionError as e:
+                    if infoMsg == True: print(f"1D|e: API Connection Error: {e}")
+                except requests.exceptions.RequestException as e:
+                    if infoMsg == True: print(f"1D|e: API Request Error: {e}")
             tele = list(filter(None, msgEvent))
             if tele:
                 for message in tele:                
                     messages = engineName + " Says : " + "\n" + message
                     pload = {'message':messages}
                     try:
-                        r = requests.post(teleURL, data = pload, timeout = 5, verify = False)
+                        r = requests.post(teleURL, data = pload, timeout = 2, verify = False)
                     except Timeout:
                         if infoMsg == True: print("1D|e: Telegram Message Timeout")
                     except Exception as Argument:
@@ -252,10 +262,10 @@ def main():
                         if infoMsg == True: print("1D|e: Telegram Message Error")
             else:
                 pass
-            cursor.execute(sqlLibrary.sqlUpdateTransformerStatus, currentStat)
-            cursor.execute(sqlLibrary.sqlUpdateTripStatus, currentTrip)
-            cursor.execute(sqlLibrary.sqlUpdateTrafoStat, (maxStat,))
-            db.commit()
+            # cursor.execute(sqlLibrary.sqlUpdateTransformerStatus, currentStat)
+            # cursor.execute(sqlLibrary.sqlUpdateTripStatus, currentTrip)
+            # cursor.execute(sqlLibrary.sqlUpdateTrafoStat, (maxStat,))
+            # db.commit()
         else:
             pass
         binList = convertBinList(inputIO, outputIO, currentTrip)
@@ -266,10 +276,11 @@ def main():
                 if activeFailure[i]:
                     failureIndex = dataName.index(activeFailure[i][4])
                     msgReminder[failureIndex] = str(activeFailure[i][4] + " " + activeFailure[i][3] + " , Value = " + activeFailure[i][5] + "\n" + "Time Occurence : " + str(activeFailure[i][1]))                    
-                    messages = engineName + " Says : " + "\n" + msgReminder
+                    # messages = engineName + " Says : " + "\n" + msgReminder
+                    messages = engineName + " Says : " + "\n" + msgReminder[failureIndex]
                     pload = {'message':messages}
                     try:
-                        r = requests.post(teleURL, data = pload, timeout = 5, verify = False)
+                        r = requests.post(teleURL, data = pload, timeout = 2, verify = False)
                     except Timeout:
                         if infoMsg == True: print("1D|e: Telegram Message Timeout")
                     except Exception as Argument:

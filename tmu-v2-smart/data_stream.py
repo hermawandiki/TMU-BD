@@ -36,6 +36,9 @@ class DataStream:
             LIMIT 1
         """)
         row = cursor.fetchone()
+        if row is None:
+            cursor.close()
+            return None
 
         cursor.execute("""
             SELECT ratedPower, ratedCurrentLowVoltage, noLoadLoss, fullLoadLoss
@@ -50,6 +53,9 @@ class DataStream:
             LIMIT 1
         """)
         Iavg = cursor.fetchone()
+        if param is None or Iavg is None:
+            cursor.close()
+            return None
 
         inputArg = [*param, Iavg[0]]
         efficiency = efficiencyParser(inputArg)

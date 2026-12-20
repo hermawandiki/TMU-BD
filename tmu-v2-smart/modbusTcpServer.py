@@ -6,7 +6,6 @@ from pymodbus.device import ModbusDeviceIdentification
 import logging
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
-import threading
 import mysql.connector
 import datetime, sys
 from toolboxTMU import efficiencyParser
@@ -23,25 +22,23 @@ db = mysql.connector.connect(
 if infoMsg == True: print("4D|Initialize program")
 
 def unsigned32bit(value):
-    high_register = (value >> 16) & 0xFFFF
-    low_register = value & 0xFFFF
-    return high_register, low_register
+    if not 0 <= value <= 4294967295:
+        raise ValueError("Out of range U32")
+    return (value >> 16) & 0xFFFF, value & 0xFFFF
 
 def signed32bit(value):
-    if value < 0:
-        value = (1 << 32) + value
-    high_register = (value >> 16) & 0xFFFF
-    low_register = value & 0xFFFF
-    return high_register, low_register
+    if not -2147483648 <= value <= 2147483647:
+        raise ValueError("Out of range S32")
+    return (value >> 16) & 0xFFFF, value & 0xFFFF
 
 def unsigned16bit(value):
+    if not 0 <= value <= 65535:
+        raise ValueError("Out of range U16")
     return value & 0xFFFF
 
 def signed16bit(value):
-    if not (-32768 <= value <= 32767):
-        raise ValueError(f"Nilai {value} di luar rentang signed 16-bit (-32768 s.d. 32767)")
-    if value < 0:
-        value = (1 << 16) + value
+    if not -32768 <= value <= 32767:
+        raise ValueError("Out of range S16")
     return value & 0xFFFF
 
 def dataStore(data):
@@ -54,11 +51,11 @@ def dataStore(data):
     #Current
     for i in range(6, 11):
         data[i] = round(data[i]*10)
-        storage[i+6] = data[i]
+        storage[i+6] = unsigned16bit(data[i])
     #THD V & I
     for i in range(11, 17):
         data[i] = round(data[i]*100)
-        storage[i+6] = data[i]
+        storage[i+6] = unsigned16bit(data[i])
     #P & Q
     for i in range(0, 8): 
         data[i+17] = round(data[i+17]*10)
@@ -73,7 +70,7 @@ def dataStore(data):
         storage[i + 18] = signed16bit(data[i])
     #Freq
     data[33] = round(data[33]*100)
-    storage[51] = data[33]
+    storage[51] = unsigned16bit(data[33])
     #KWH
     for i in range(0, 2): 
         data[i+34] = round(data[i+34]*10)
@@ -81,38 +78,38 @@ def dataStore(data):
     #Busbar
     for i in range(36, 43):
         data[i] = round(data[i]*100)
-        storage[i + 20] = data[i]
+        storage[i + 20] = signed16bit(data[i])
     #Pressure
-    data[43] = signed16bit(round(data[43]*1000))
-    storage[63] = data[43]
+    data[43] = round(data[43]*1000)
+    storage[63] = signed16bit(data[43])
     #Level
-    storage[64] = data[44]
+    storage[64] = unsigned16bit(data[44])
     #kRATED A
-    storage[65] = data[45]
+    storage[65] = unsigned16bit(data[45])
     #derating A
     data[46] = round(data[46]*100)
-    storage[66] = data[46]
+    storage[66] = unsigned16bit(data[46])
     #kRATED B
-    storage[67] = data[47]
+    storage[67] = unsigned16bit(data[47])
     #derating B
     data[48] = round(data[48]*100)
-    storage[68] = data[48]
+    storage[68] = unsigned16bit(data[48])
     #kRATED A
-    storage[69] = data[49]
+    storage[69] = unsigned16bit(data[49])
     #derating A
     data[50] = round(data[50]*100)
-    storage[70] = data[50]
+    storage[70] = unsigned16bit(data[50])
     #H2ppm
-    storage[71] = data[51]
+    storage[71] = unsigned16bit(data[51])
     #Moisture ppm
-    storage[72] = data[52]
+    storage[72] = unsigned16bit(data[52])
     #Gap Voltage
     for i in range(0, 3): 
         data[i+53] = round(data[i+53]*10)
         storage[i*2 + 74], storage[i*2 + 73] = unsigned32bit(data[i+53])
     #Efficiency
     data[56] = round(data[56]*100)
-    storage[79] = data[56]
+    storage[79] = unsigned16bit(data[56])
     return storage
 
 def gatherValues():
@@ -156,43 +153,6 @@ def gatherValues():
     # print(listResult)
     return dataStore(listResult)
 
-# Handler untuk menampilkan log di tkinter
-class LogDisplayHandler(logging.Handler):
-    def __init__(self, text_widget, max_lines=10):
-        super().__init__()
-        self.text_widget = text_widget
-        self.max_lines = max_lines
-
-    def emit(self, record):
-        msg = self.format(record)
-        self.text_widget.insert(tk.END, msg + '\n')
-        self.text_widget.see(tk.END)  # Scroll otomatis ke baris terakhir
-
-        # Batasi jumlah baris log agar tidak membebani memori
-        num_lines = int(self.text_widget.index('end-1c').split('.')[0])
-        if num_lines > self.max_lines:
-            self.text_widget.delete('1.0', f'{num_lines - self.max_lines}.0')
-
-# Fungsi untuk memulai tkinter dalam thread terpisah
-def start_tkinter_loop():
-    root = tk.Tk()
-    root.title("Modbus Server Log")
-    root.attributes("-topmost", False)
-    text_area = ScrolledText(root, wrap=tk.WORD, state='disabled', height=20, width=80)
-    text_area.pack(padx=10, pady=10)
-    text_area.configure(state='normal')
-
-    log_handler = LogDisplayHandler(text_area)
-    log_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
-    log.addHandler(log_handler)
-    log.setLevel(logging.DEBUG)
-
-    root.withdraw()
-    root.mainloop()
-    
-# Jalankan tkinter di thread terpisah
-# threading.Thread(target=start_tkinter_loop, daemon=True).start()
-
 # Konfigurasi logging
 logging.basicConfig()
 log = logging.getLogger()
@@ -212,10 +172,6 @@ async def update_register_values():
     if infoMsg == True: print("4D|Start Loop")
     while True:
         new_values = gatherValues()
-        #print(new_values)
-        # store.setValues(3, 0, new_values)  # 3 = Holding Register
-        # log.debug(f"register values updated: {new_values}")
-        # log.debug(f"register values updated")
         if new_values is not None:
             store.setValues(3, 0, new_values)  # 3 = Holding Register
             log.debug(f"register values updated: {new_values}")
@@ -226,7 +182,6 @@ async def update_register_values():
         print("4T|%s" % datetime.datetime.now())
         # print("4D|Still Running")
         sys.stdout.flush()
-
         await asyncio.sleep(2)
 
 # Identifikasi perangkat

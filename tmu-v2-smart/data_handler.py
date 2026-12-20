@@ -1,12 +1,10 @@
 #from pymodbus.client import ModbusSerialClient
 from pymodbus.client import ModbusSerialClient
-from toolboxTMU import parameter, sqlLibrary, find_tap, initParameter, dataParser, harmonicParser, convertBinList, signedInt16Handler
+from toolboxTMU import parameter, sqlLibrary, initParameter, dataParserPMxxxx, harmonicParserPMxxxx, convertBinList, signedInt16Handler
 from openpyxl import Workbook
 import requests
-import mysql.connector, time, datetime, math, openpyxl, sys, shutil, os
-from requests.models import StreamConsumedError
-from requests.exceptions import Timeout, RequestException
-import random
+import mysql.connector, time, datetime, math, openpyxl, sys, shutil
+from requests.exceptions import Timeout
 
 engineName = "Trafo X"
 teleURL = 'http://192.168.4.120:1444/api/transformer/sendNotificationToTelegramGroup'
@@ -14,37 +12,17 @@ API_URL = "https://tmu.bambangdjaja.com/triggerAlarmNotification"
 progStat = True
 debugMsg = False
 infoMsg = True
-dryType = False
-gasType = False
-transmitterModeMinus = False
-edmcrType = False
-
 exhibitStat = False
-OLTCstat = False
-pressureStat = True
-tempStat = True
 
 companyKey = "P66geqk4bYQuetarke2Z"
 raspiSerialNo = "1000000024b2178e"
 
-source = {
-    16: 862,
-    15: 817,
-    14: 773,
-    13: 728,
-    12: 683,
-    11: 639,
-    10: 594,
-    9: 548,
-    8: 503,
-    7: 458,
-    6: 413,
-    5: 367,
-    4: 321,
-    3: 276,
-    2: 230,
-    1: 184,
-    0: 0
+slave_id = {
+    "PM1": 10,
+    "PM2": 11,
+    "PM3": 12,
+    "EDMCR": 13,
+    "ADAM": 14,
 }
 
 def main():
@@ -67,10 +45,9 @@ def main():
         database= "iot_trafo_client")
     cursor = db.cursor()
 
-    #init logger rawdata
+    # Initialize Excel Logger Raw Data
     ts = time.strftime("%Y%m%d")
     pathStr = r'/home/pi/tmu/tmu-app-client-deploy/assets/datalog/rawdata/datalogger-'
-    #pathStr = r'/home/pi/tmu-v2-smart/assets/rawdata-test/datalogger-'
     pathDatLog = pathStr + ts + '.xlsx'
     sheetName = ["Harmonic_phR", "Harmonic_phS", "Harmonic_phT"]
     pathBkup = r'/home/pi/tmu-v2-smart/assets/rawdata-test/backup/datalogger-backup-'
@@ -80,10 +57,10 @@ def main():
         wb = openpyxl.load_workbook(pathDatLog)
         if infoMsg == True: print("1D|Open Existing Excel")
     except:
-        #create new datalog
+        # Create New Workbook
         workbook = Workbook()
         workbook.save(pathDatLog)
-        #create datalog's header
+        # Creater Header Logger
         wb = openpyxl.load_workbook(pathDatLog)
         sheet = wb.active
         sheet.title = "Raw_data"
@@ -189,53 +166,122 @@ def main():
                 client.write_coil(i, False, slave = 1)
                 
         if debugMsg == True: print("1D|4a Read Modbus Slave")
-        time.sleep(0.2)
+        time.sleep(0.1)
+
+        # Busbar Temp
         getTemp = client.read_holding_registers(4, 3, slave = 3)
         time.sleep(0.2)
-        getElect1 = client.read_holding_registers(0, 29, slave = 2)
+
+        # E-DMCR
+        getDMCR = client.read_holding_registers(0x1301, 4, slave = slave_id["EDMCR"])
+        try:
+            DMCRval = getDMCR.registers
+        except:
+            DMCRval = [0, 0, 0, 4]
         time.sleep(0.2)
-        getElect2 = client.read_holding_registers(46, 5, slave = 2)
+
+        # ADAM
+        getADAM = client.read_holding_registers(0, 8, slave = slave_id["ADAM"])
         time.sleep(0.2)
-        getElect3 = client.read_holding_registers(800, 6, slave = 2)
-        time.sleep(0.2)
-        getHarmV = client.read_holding_registers(806, 90, slave = 2)
-        time.sleep(0.2)
-        getHarmI = client.read_holding_registers(896, 90, slave = 2)
-        time.sleep(0.2)
-        if edmcrType:
-            getDMCR = client.read_holding_registers(0x1301, 4, slave = 1)
-            try:
-                DMCRval = getDMCR.registers
-            except:
-                DMCRval = [0, 0, 0, 4] 
-        if gasType :
-            getH2 = client.read_holding_registers(0, 1, slave = 4)
-            getMoist = client.read_input_registers(0, 3, slave = 5)
-            if debugMsg == True: print("1D|4b Parse Data")
-            inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, getH2, getMoist, dataLen, CTratio, PTratio)
-        else :
-            if debugMsg == True: print("1D|4b Parse Data")
-            inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, 0, 0, dataLen, CTratio, PTratio)
-        if dryType :
-            getTemp2 = client.read_holding_registers(0, 3, slave = 7)
-            try :
-                tempWTI = [0]*3
-                for i in range(0, 3):
-                    tempWTI[i] = (getTemp2.registers[i])/10
-            except :
-                pass
+
+        # Power Meter #1
+        getCurrent = client.read_holding_registers(3000-1, 8, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getVoltage = client.read_holding_registers(3020-1, 14, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getPower = client.read_holding_registers(3054-1, 30, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getFreq = client.read_holding_registers(3110-1, 2, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getWh = client.read_holding_registers(3204-1, 4, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getVARh = client.read_holding_registers(3220-1, 4, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getTHDi = client.read_holding_registers(21300-1, 6, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getTHDv = client.read_holding_registers(21330-1, 6, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmVA = client.read_holding_registers(22876-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmVB = client.read_holding_registers(23264-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmVC = client.read_holding_registers(23652-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmIA = client.read_holding_registers(24428-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmIB = client.read_holding_registers(24816-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+        getHarmIC = client.read_holding_registers(25204-1, 86, slave = slave_id["PM1"])
+        time.sleep(0.1)
+
+        # Power Meter #2
+        # getCurrent = client.read_holding_registers(3000-1, 8, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getVoltage = client.read_holding_registers(3020-1, 14, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getPower = client.read_holding_registers(3054-1, 30, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getFreq = client.read_holding_registers(3110-1, 2, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getWh = client.read_holding_registers(3204-1, 4, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getVARh = client.read_holding_registers(3220-1, 4, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getTHDi = client.read_holding_registers(21300-1, 6, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getTHDv = client.read_holding_registers(21330-1, 6, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmVA = client.read_holding_registers(22876-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmVB = client.read_holding_registers(23264-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmVC = client.read_holding_registers(23652-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmIA = client.read_holding_registers(24428-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmIB = client.read_holding_registers(24816-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+        # getHarmIC = client.read_holding_registers(25204-1, 86, slave = slave_id["PM2"])
+        # time.sleep(0.1)
+
+        # Power Meter #3
+        # getCurrent = client.read_holding_registers(3000-1, 8, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getVoltage = client.read_holding_registers(3020-1, 14, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getPower = client.read_holding_registers(3054-1, 30, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getFreq = client.read_holding_registers(3110-1, 2, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getWh = client.read_holding_registers(3204-1, 4, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getVARh = client.read_holding_registers(3220-1, 4, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getTHDi = client.read_holding_registers(21300-1, 6, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getTHDv = client.read_holding_registers(21330-1, 6, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmVA = client.read_holding_registers(22876-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmVB = client.read_holding_registers(23264-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmVC = client.read_holding_registers(23652-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmIA = client.read_holding_registers(24428-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmIB = client.read_holding_registers(24816-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+        # getHarmIC = client.read_holding_registers(25204-1, 86, slave = slave_id["PM3"])
+        # time.sleep(0.1)
+
+        if debugMsg == True: print("1D|4b Parse Data")
+        inputData = dataParserPMxxxx(exhibitStat, getTemp, getVoltage, getCurrent, getPower, getFreq, getWh, getVARh, getTHDi, getTHDv, dataLen, CTratio, PTratio)
         
         if debugMsg == True: print("1D|5 Read Input IO")
-        if edmcrType:
-            oilLevelAlarm = 1 if DMCRval[3]<=3 else 0
-            oilLevelTrip = 1 if DMCRval[3]==1 else 0
-            analogIn1 = (signedInt16Handler(DMCRval[1]))/10
-            analogIn2 = (signedInt16Handler(DMCRval[0]))/1000
-        else:
-            oilLevelAlarm = inputIO[4][2]
-            oilLevelTrip = inputIO[5][2]
-            analogIn1 = inputIO[6][2]
-            analogIn2 = inputIO[7][2]
+        oilLevelAlarm = 1 if DMCRval[3]<=3 else 0
+        oilLevelTrip = 1 if DMCRval[3]==1 else 0
+        analogIn1 = (signedInt16Handler(DMCRval[1]))/10
+        analogIn2 = (signedInt16Handler(DMCRval[0]))/1000
 
         if (oilLevelAlarm and oilLevelTrip) or oilLevelTrip:
             oilStat = 1
@@ -243,83 +289,51 @@ def main():
             oilStat = 2
         elif oilLevelAlarm == 0 and oilLevelTrip == 0:
             oilStat = 3
-        inputData[44] = oilStat     #Oil Level
-
-        if tempStat :
-            if edmcrType:
-                inputData[39] = analogIn1
-            else:
-                if transmitterModeMinus :
-                    suhu = round(((analogIn1 * 0.009537) - 112.5), 3)
-                else:
-                    suhu = round(((analogIn1 * 0.007630) - 50), 3)
-                inputData[39] = max(0, suhu)
-        else : 
-            inputData[39] = 0
+        inputData[44] = oilStat     # Oil Level
+        inputData[39] = analogIn1   # Oil Temp
+        inputData[43] = analogIn2   # Oil Pressure
         
-        if OLTCstat:
-            tapPos = find_tap(round(analogIn2 * 0.06393945), source) + 1
-            cursor.execute(sqlLibrary.sqlUpdateTapPos, (tapPos,))
-
-        if pressureStat:
-            if edmcrType:
-                inputData[43] = analogIn2
+        if debugMsg == True: print("1D|6 Calculate WTI")
+        for i in range(0, 3): loadFactor[i] = (inputData[i + 6])/trafoData[6]
+        for i in range(0, 3):
+            currentLoadDefiner[i] = inputData[i + 6]
+            if currentLoadDefiner[i] - lastLoadDefiner[i] >= loadCoef:
+                timePassed[i] = 1
+                deltaHi1[i] = deltaH1[i]
+                deltaHi2[i] = deltaH2[i]
+                raisingLoadBool[i] = True
+                lastLoadDefiner[i] = currentLoadDefiner[i]
+            elif lastLoadDefiner[i] - currentLoadDefiner[i] >= loadCoef:
+                timePassed[i] = 1
+                deltaHi1[i] = deltaH1[i]
+                deltaHi2[i] = deltaH2[i]
+                raisingLoadBool[i] = False
+                lastLoadDefiner[i] = currentLoadDefiner[i]
             else:
-                inputData[43] = (analogIn2 - 6553) / 26214
-        else:
-            inputData[43] = 0
-        
-        #Exhibition only
-        if exhibitStat:
-            inputData[39] = (random.randint(3500, 5000))/100 #Oil Temp
-            inputData[43] = (random.randint(10, 25))/100 #Pressure
-            tapPos = random.randint(1, 15) #TapPos
-            cursor.execute(sqlLibrary.sqlUpdateTapPos, (tapPos,))
-        if dryType :
-            if debugMsg == True: print("1D|6 Assign WTI")
-            for i in range (0, 3) :
-                inputData[i + 40] = tempWTI[i]
-        else:
-            if debugMsg == True: print("1D|6 Calculate WTI")
-            for i in range(0, 3): loadFactor[i] = (inputData[i + 6])/trafoData[6]
-            for i in range(0, 3):
-                currentLoadDefiner[i] = inputData[i + 6]
-                if currentLoadDefiner[i] - lastLoadDefiner[i] >= loadCoef:
-                    timePassed[i] = 1
-                    deltaHi1[i] = deltaH1[i]
-                    deltaHi2[i] = deltaH2[i]
-                    raisingLoadBool[i] = True
-                    lastLoadDefiner[i] = currentLoadDefiner[i]
-                elif lastLoadDefiner[i] - currentLoadDefiner[i] >= loadCoef:
-                    timePassed[i] = 1
-                    deltaHi1[i] = deltaH1[i]
-                    deltaHi2[i] = deltaH2[i]
-                    raisingLoadBool[i] = False
-                    lastLoadDefiner[i] = currentLoadDefiner[i]
+                timePassed[i] = timePassed[i] + 1
+            try:
+                if raisingLoadBool[i]:
+                    deltaH1[i] = deltaHi1[i] + (((constantWTI[1] * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi1[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4]))))
+                    deltaH2[i] = deltaHi2[i] + ((((constantWTI[1] - 1) * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi2[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i] * constantWTI[2])/constantWTI[3])))
+                    #print("rumus beban naik")
                 else:
-                    timePassed[i] = timePassed[i] + 1
-                try:
-                    if raisingLoadBool[i]:
-                        deltaH1[i] = deltaHi1[i] + (((constantWTI[1] * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi1[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4]))))
-                        deltaH2[i] = deltaHi2[i] + ((((constantWTI[1] - 1) * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi2[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i] * constantWTI[2])/constantWTI[3])))
-                        #print("rumus beban naik")
-                    else:
-                        deltaH1[i] = constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi1[i] - (constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]))) * (math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4])))
-                        deltaH2[i] = (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi2[i] - (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0])) * math.exp(((-1 * cycleTime * timePassed[i] * constantWTI[4])/constantWTI[3]))
-                        #print("rumus beban turun")
-                except:
-                    pass
-                inputData[i + 40] = (round((inputData[39] + (deltaH1[i] - deltaH2[i])) * 100))/100
+                    deltaH1[i] = constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi1[i] - (constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]))) * (math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4])))
+                    deltaH2[i] = (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi2[i] - (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0])) * math.exp(((-1 * cycleTime * timePassed[i] * constantWTI[4])/constantWTI[3]))
+                    #print("rumus beban turun")
+            except:
+                pass
+            inputData[i + 40] = (round((inputData[39] + (deltaH1[i] - deltaH2[i])) * 100))/100
         
         if debugMsg == True: print("1D|7 Parse Harm, Update DB")
-        inputHarmonicV = harmonicParser(getHarmV)
-        inputHarmonicI = harmonicParser(getHarmI)
+        inputHarmonicV = harmonicParserPMxxxx(getHarmVA, getHarmVB, getHarmVC)
+        inputHarmonicI = harmonicParserPMxxxx(getHarmIA, getHarmIB, getHarmIC)
         cursor.execute(sqlLibrary.sqlUpdateVHarm1, inputHarmonicV[0])
         cursor.execute(sqlLibrary.sqlUpdateVHarm2, inputHarmonicV[1])
         cursor.execute(sqlLibrary.sqlUpdateVHarm3, inputHarmonicV[2])
         cursor.execute(sqlLibrary.sqlUpdateIHarm1, inputHarmonicI[0])
         cursor.execute(sqlLibrary.sqlUpdateIHarm2, inputHarmonicI[1])
         cursor.execute(sqlLibrary.sqlUpdateIHarm3, inputHarmonicI[2])
+
         if debugMsg == True: print("1D|8 Calculate KRated")
         kRatedlist = inputHarmonicI
         for i in range(0, 32):
@@ -338,6 +352,7 @@ def main():
         sendData = [datetime.datetime.now()] + inputData
         cursor.execute(sqlLibrary.sqlInsertData, sendData)
         db.commit()
+
         if debugMsg == True: print("1D|10 Check Failures Stat")
         maxStat = 0
         i =  0
@@ -386,6 +401,7 @@ def main():
                         msgEvent[i] = None
                         msgAPI[i] = None
                 i = i + 1
+
         if debugMsg == True: print("1D|11 Check state changes")
         if prevStat != currentStat or prevTrip != currentTrip:
             cursor.execute(sqlLibrary.sqlUpdateTransformerStatus, currentStat)
@@ -432,6 +448,7 @@ def main():
         else:
             pass
         binList = convertBinList(inputIO, outputIO, currentTrip)
+        
         if int((datetime.datetime.now() - telePrevTime).total_seconds()) > 3600:
             if debugMsg == True: print("1D|12 Routine remind Tele")
             #print("sekadar mengingatkan")

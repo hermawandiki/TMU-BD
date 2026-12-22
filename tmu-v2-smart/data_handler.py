@@ -7,6 +7,7 @@ import mysql.connector, time, datetime, math, openpyxl, sys, shutil, os
 from requests.models import StreamConsumedError
 from requests.exceptions import Timeout, RequestException
 import random
+from read_kwh import read_all_data
 
 engineName = "Trafo X"
 teleURL = 'http://192.168.4.120:1444/api/transformer/sendNotificationToTelegramGroup'
@@ -189,41 +190,56 @@ def main():
                 client.write_coil(i, False, slave = 1)
                 
         if debugMsg == True: print("1D|4a Read Modbus Slave")
-        time.sleep(0.2)
-        getTemp = client.read_holding_registers(4, 3, slave = 3)
-        time.sleep(0.2)
-        getElect1 = client.read_holding_registers(0, 29, slave = 2)
-        time.sleep(0.2)
-        getElect2 = client.read_holding_registers(46, 5, slave = 2)
-        time.sleep(0.2)
-        getElect3 = client.read_holding_registers(800, 6, slave = 2)
-        time.sleep(0.2)
-        getHarmV = client.read_holding_registers(806, 90, slave = 2)
-        time.sleep(0.2)
-        getHarmI = client.read_holding_registers(896, 90, slave = 2)
-        time.sleep(0.2)
+        # time.sleep(0.2)
+        # getTemp = client.read_holding_registers(4, 3, slave = 3)
+        # time.sleep(0.2)
+        # getElect1 = client.read_holding_registers(0, 29, slave = 2)
+        # time.sleep(0.2)
+        # getElect2 = client.read_holding_registers(46, 5, slave = 2)
+        # time.sleep(0.2)
+        # getElect3 = client.read_holding_registers(800, 6, slave = 2)
+        # time.sleep(0.2)
+        # getHarmV = client.read_holding_registers(806, 90, slave = 2)
+        # time.sleep(0.2)
+        # getHarmI = client.read_holding_registers(896, 90, slave = 2)
+        # time.sleep(0.2)
+        
+        getADAM = client.read_coils(0, 16, slave = 14)
+        try:
+            ADAMval = getADAM.bits
+        except:
+            ADAMval = [False] * 16
+        valueDI = 0
+        for i in range(16):
+            if ADAMval[i]:
+                valueDI += 2 ** i
+        cursor.execute(sqlLibrary.sqlUpdateTapPos, (valueDI,))        
+
         if edmcrType:
             getDMCR = client.read_holding_registers(0x1301, 4, slave = 1)
             try:
                 DMCRval = getDMCR.registers
             except:
-                DMCRval = [0, 0, 0, 4] 
-        if gasType :
-            getH2 = client.read_holding_registers(0, 1, slave = 4)
-            getMoist = client.read_input_registers(0, 3, slave = 5)
-            if debugMsg == True: print("1D|4b Parse Data")
-            inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, getH2, getMoist, dataLen, CTratio, PTratio)
-        else :
-            if debugMsg == True: print("1D|4b Parse Data")
-            inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, 0, 0, dataLen, CTratio, PTratio)
-        if dryType :
-            getTemp2 = client.read_holding_registers(0, 3, slave = 7)
-            try :
-                tempWTI = [0]*3
-                for i in range(0, 3):
-                    tempWTI[i] = (getTemp2.registers[i])/10
-            except :
-                pass
+                DMCRval = [0, 0, 0, 4]
+
+        inputData = read_all_data(dataLen)
+        
+        # if gasType :
+        #     getH2 = client.read_holding_registers(0, 1, slave = 4)
+        #     getMoist = client.read_input_registers(0, 3, slave = 5)
+        #     if debugMsg == True: print("1D|4b Parse Data")
+        #     inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, getH2, getMoist, dataLen, CTratio, PTratio)
+        # else :
+        #     if debugMsg == True: print("1D|4b Parse Data")
+        #     inputData = dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, 0, 0, dataLen, CTratio, PTratio)
+        # if dryType :
+        #     getTemp2 = client.read_holding_registers(0, 3, slave = 7)
+        #     try :
+        #         tempWTI = [0]*3
+        #         for i in range(0, 3):
+        #             tempWTI[i] = (getTemp2.registers[i])/10
+        #     except :
+        #         pass
         
         if debugMsg == True: print("1D|5 Read Input IO")
         if edmcrType:
@@ -275,64 +291,64 @@ def main():
             inputData[43] = (random.randint(10, 25))/100 #Pressure
             tapPos = random.randint(1, 15) #TapPos
             cursor.execute(sqlLibrary.sqlUpdateTapPos, (tapPos,))
-        if dryType :
-            if debugMsg == True: print("1D|6 Assign WTI")
-            for i in range (0, 3) :
-                inputData[i + 40] = tempWTI[i]
-        else:
-            if debugMsg == True: print("1D|6 Calculate WTI")
-            for i in range(0, 3): loadFactor[i] = (inputData[i + 6])/trafoData[6]
-            for i in range(0, 3):
-                currentLoadDefiner[i] = inputData[i + 6]
-                if currentLoadDefiner[i] - lastLoadDefiner[i] >= loadCoef:
-                    timePassed[i] = 1
-                    deltaHi1[i] = deltaH1[i]
-                    deltaHi2[i] = deltaH2[i]
-                    raisingLoadBool[i] = True
-                    lastLoadDefiner[i] = currentLoadDefiner[i]
-                elif lastLoadDefiner[i] - currentLoadDefiner[i] >= loadCoef:
-                    timePassed[i] = 1
-                    deltaHi1[i] = deltaH1[i]
-                    deltaHi2[i] = deltaH2[i]
-                    raisingLoadBool[i] = False
-                    lastLoadDefiner[i] = currentLoadDefiner[i]
-                else:
-                    timePassed[i] = timePassed[i] + 1
-                try:
-                    if raisingLoadBool[i]:
-                        deltaH1[i] = deltaHi1[i] + (((constantWTI[1] * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi1[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4]))))
-                        deltaH2[i] = deltaHi2[i] + ((((constantWTI[1] - 1) * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi2[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i] * constantWTI[2])/constantWTI[3])))
-                        #print("rumus beban naik")
-                    else:
-                        deltaH1[i] = constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi1[i] - (constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]))) * (math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4])))
-                        deltaH2[i] = (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi2[i] - (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0])) * math.exp(((-1 * cycleTime * timePassed[i] * constantWTI[4])/constantWTI[3]))
-                        #print("rumus beban turun")
-                except:
-                    pass
-                inputData[i + 40] = (round((inputData[39] + (deltaH1[i] - deltaH2[i])) * 100))/100
+        # if dryType :
+        #     if debugMsg == True: print("1D|6 Assign WTI")
+        #     for i in range (0, 3) :
+        #         inputData[i + 40] = tempWTI[i]
+        # else:
+        #     if debugMsg == True: print("1D|6 Calculate WTI")
+        #     for i in range(0, 3): loadFactor[i] = (inputData[i + 6])/trafoData[6]
+        #     for i in range(0, 3):
+        #         currentLoadDefiner[i] = inputData[i + 6]
+        #         if currentLoadDefiner[i] - lastLoadDefiner[i] >= loadCoef:
+        #             timePassed[i] = 1
+        #             deltaHi1[i] = deltaH1[i]
+        #             deltaHi2[i] = deltaH2[i]
+        #             raisingLoadBool[i] = True
+        #             lastLoadDefiner[i] = currentLoadDefiner[i]
+        #         elif lastLoadDefiner[i] - currentLoadDefiner[i] >= loadCoef:
+        #             timePassed[i] = 1
+        #             deltaHi1[i] = deltaH1[i]
+        #             deltaHi2[i] = deltaH2[i]
+        #             raisingLoadBool[i] = False
+        #             lastLoadDefiner[i] = currentLoadDefiner[i]
+        #         else:
+        #             timePassed[i] = timePassed[i] + 1
+        #         try:
+        #             if raisingLoadBool[i]:
+        #                 deltaH1[i] = deltaHi1[i] + (((constantWTI[1] * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi1[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4]))))
+        #                 deltaH2[i] = deltaHi2[i] + ((((constantWTI[1] - 1) * trafoData[25] * trafoData[21]) * (math.pow(loadFactor[i], constantWTI[0])) - deltaHi2[i]) * (1 - math.exp((-1 * cycleTime * timePassed[i] * constantWTI[2])/constantWTI[3])))
+        #                 #print("rumus beban naik")
+        #             else:
+        #                 deltaH1[i] = constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi1[i] - (constantWTI[1] * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]))) * (math.exp((-1 * cycleTime * timePassed[i])/(constantWTI[2] * constantWTI[4])))
+        #                 deltaH2[i] = (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0]) + (deltaHi2[i] - (constantWTI[1] - 1) * trafoData[25] * trafoData[21] * math.pow(loadFactor[i], constantWTI[0])) * math.exp(((-1 * cycleTime * timePassed[i] * constantWTI[4])/constantWTI[3]))
+        #                 #print("rumus beban turun")
+        #         except:
+        #             pass
+        #         inputData[i + 40] = (round((inputData[39] + (deltaH1[i] - deltaH2[i])) * 100))/100
         
-        if debugMsg == True: print("1D|7 Parse Harm, Update DB")
-        inputHarmonicV = harmonicParser(getHarmV)
-        inputHarmonicI = harmonicParser(getHarmI)
-        cursor.execute(sqlLibrary.sqlUpdateVHarm1, inputHarmonicV[0])
-        cursor.execute(sqlLibrary.sqlUpdateVHarm2, inputHarmonicV[1])
-        cursor.execute(sqlLibrary.sqlUpdateVHarm3, inputHarmonicV[2])
-        cursor.execute(sqlLibrary.sqlUpdateIHarm1, inputHarmonicI[0])
-        cursor.execute(sqlLibrary.sqlUpdateIHarm2, inputHarmonicI[1])
-        cursor.execute(sqlLibrary.sqlUpdateIHarm3, inputHarmonicI[2])
-        if debugMsg == True: print("1D|8 Calculate KRated")
-        kRatedlist = inputHarmonicI
-        for i in range(0, 32):
-            hSquared[i] = math.pow(((2*(i+1))-1), 2)
-        for i in range(0, len(inputHarmonicI)):
-            for j in range(0, len(inputHarmonicI[i])):
-                kRatedlist[i][j] = math.pow((inputHarmonicI[i][j])/100, 2) * hSquared[j]
-            kRated[i] = round(sum(kRatedlist[i]))
-            deRating[i] = 100 * (math.pow((eddyLosesGroup + 1)/(kRated[i]*eddyLosesGroup + 1), 0.8) - math.pow((eddyLosesGroup + 1)/(designedKrated*eddyLosesGroup + 1), 0.8) + 1)
-            if deRating[i] > 100:
-                deRating[i] = 100
-            inputData[i*2 + 45] = kRated[i]
-            inputData[i*2 + 46] = (round(deRating[i] * 100))/100
+        # if debugMsg == True: print("1D|7 Parse Harm, Update DB")
+        # inputHarmonicV = harmonicParser(getHarmV)
+        # inputHarmonicI = harmonicParser(getHarmI)
+        # cursor.execute(sqlLibrary.sqlUpdateVHarm1, inputHarmonicV[0])
+        # cursor.execute(sqlLibrary.sqlUpdateVHarm2, inputHarmonicV[1])
+        # cursor.execute(sqlLibrary.sqlUpdateVHarm3, inputHarmonicV[2])
+        # cursor.execute(sqlLibrary.sqlUpdateIHarm1, inputHarmonicI[0])
+        # cursor.execute(sqlLibrary.sqlUpdateIHarm2, inputHarmonicI[1])
+        # cursor.execute(sqlLibrary.sqlUpdateIHarm3, inputHarmonicI[2])
+        # if debugMsg == True: print("1D|8 Calculate KRated")
+        # kRatedlist = inputHarmonicI
+        # for i in range(0, 32):
+        #     hSquared[i] = math.pow(((2*(i+1))-1), 2)
+        # for i in range(0, len(inputHarmonicI)):
+        #     for j in range(0, len(inputHarmonicI[i])):
+        #         kRatedlist[i][j] = math.pow((inputHarmonicI[i][j])/100, 2) * hSquared[j]
+        #     kRated[i] = round(sum(kRatedlist[i]))
+        #     deRating[i] = 100 * (math.pow((eddyLosesGroup + 1)/(kRated[i]*eddyLosesGroup + 1), 0.8) - math.pow((eddyLosesGroup + 1)/(designedKrated*eddyLosesGroup + 1), 0.8) + 1)
+        #     if deRating[i] > 100:
+        #         deRating[i] = 100
+        #     inputData[i*2 + 45] = kRated[i]
+        #     inputData[i*2 + 46] = (round(deRating[i] * 100))/100
         if debugMsg == True: print("1D|9 Input all data DB")
         dataResult = initParameter(dataSet, inputData, trafoSetting, trafoData, tripSetting, dataLen) 
         sendData = [datetime.datetime.now()] + inputData

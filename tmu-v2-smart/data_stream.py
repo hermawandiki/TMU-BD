@@ -41,30 +41,17 @@ class DataStream:
             return None
 
         cursor.execute("""
-            SELECT ratedPower, ratedCurrentLowVoltage, noLoadLoss, fullLoadLoss
+            SELECT impedance
             FROM transformer_data
-        """)
-        param = cursor.fetchone()
-
-        cursor.execute("""
-            SELECT Iavg
-            FROM reading_data
-            ORDER BY data_id DESC
+            ORDER BY trafoId DESC
             LIMIT 1
         """)
-        Iavg = cursor.fetchone()
-        if param is None or Iavg is None:
-            cursor.close()
-            return None
-
-        inputArg = [*param, Iavg[0]]
-        efficiency = efficiencyParser(inputArg)
-        # print(f"Efficiency: {efficiency}%")
+        row1 = cursor.fetchone()
 
         cursor.close()
         if row:
             result = list(row)
-            result.append(efficiency if efficiency is not None else 0)
+            result.append(row1[0] if row1 is not None else 0)
             return result
         return None
 
@@ -112,10 +99,14 @@ class DataStream:
                 [keySettings[1], False, False], # Tank Pressure Settings
                 [textPropVal[46], False, False], # Oil Level Val
                 [textPropStat[24], colorPropStat[24], False], # Oil Level Stat
-                [textPropVal[53], False, False], # H2 Level Val
-                [textPropStat[25], colorPropStat[25], False], # H2 Level Stat
-                [textPropVal[54], False, False], # Moisture Level Val
-                [textPropStat[26], colorPropStat[26], False]), # Moisture Level Stat
+                [textPropVal[58], False, False], # Efficiency Val
+                [" ", False, False],
+                [" ", False, False],
+                [" ", False, False]),
+                # [textPropVal[53], False, False], # H2 Level Val
+                # [textPropStat[25], colorPropStat[25], False], # H2 Level Stat
+                # [textPropVal[54], False, False], # Moisture Level Val
+                # [textPropStat[26], colorPropStat[26], False]), # Moisture Level Stat
             
             # HALAMAN 1: Tegangan (Voltage) dan Frekuensi
             1: ([textPropVal[1], False, False],

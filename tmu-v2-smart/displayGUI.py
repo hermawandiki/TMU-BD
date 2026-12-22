@@ -1,23 +1,19 @@
 import tkinter as tk
 from data_stream import DataStream
 import time, datetime, sys
-import smbus2
+import smbus2, subprocess
 from PIL import Image, ImageDraw, ImageFont
 
 debugMsg = False
 infoMsg = True
 
-I2C_BUS = 1
-I2C_ADDR = 0x3C
-TMU_IP = "192.168.4.120"
-
 try:
-    oled_bus = smbus2.SMBus(I2C_BUS)
+    oled_bus = smbus2.SMBus(1)
 except Exception:
     oled_bus = None
 
 def oled_cmd(cmd):
-    if oled_bus: oled_bus.write_byte_data(I2C_ADDR, 0x00, cmd)
+    if oled_bus: oled_bus.write_byte_data(0x3C, 0x00, cmd)
 
 def oled_init():
     if not oled_bus: return
@@ -41,7 +37,7 @@ def oled_show(image):
                     byte |= (1 << bit)
             buf.append(byte)
     for i in range(0, len(buf), 16):
-        oled_bus.write_i2c_block_data(I2C_ADDR, 0x40, buf[i:i+16])
+        oled_bus.write_i2c_block_data(0x3C, 0x40, buf[i:i+16])
 
 def oled_print(teks: str):
     if not oled_bus: return
@@ -54,6 +50,18 @@ def oled_print(teks: str):
     for i, row in enumerate(teks.splitlines()):
         draw.text((0, i * 12), row, font=font, fill=255)
     oled_show(img)
+
+def get_local_ip(interface):
+    try:
+        result = subprocess.check_output(
+            ["ip", "-4", "-o", "addr", "show", "dev", interface],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=3
+        )
+        return result.split()[3].split("/")[0]
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return None
 
 class DisplayGUI:
     def __init__(self, root):
@@ -74,7 +82,7 @@ class DisplayGUI:
         self.timeThen = time.time()
 
         oled_init()
-        oled_print(f"TMU BAMBANG DJAJA\nIP ETH: {TMU_IP}")
+        oled_print(f"TMU BAMBANG DJAJA\nETH0: {get_local_ip('eth0')}\nETH1: {get_local_ip('eth1')}")
 
         self.btn_exit = tk.Button(
             self.root,
@@ -97,12 +105,12 @@ class DisplayGUI:
             lbl.pack()
             self.data_labels.append(lbl)
 
-        self.autoscrollLbl = tk.Label(
-            root,
-            text="Autoscroll : 0s",
-            font=("Arial", 10, "bold")
-        )
-        self.autoscrollLbl.pack(pady=10)
+        # self.autoscrollLbl = tk.Label(
+        #     root,
+        #     text="Autoscroll : 0s",
+        #     font=("Arial", 10, "bold")
+        # )
+        # self.autoscrollLbl.pack(pady=10)
         if infoMsg == True: print("3D|Start Loop")
         self.update_loop()
 
@@ -122,16 +130,16 @@ class DisplayGUI:
     def update_loop(self):
         timeNow = time.time()
         autoscroll = (self.ds.get_autoscroll())/10
-        self.autoscrollLbl["text"] = f"Autoscroll : {autoscroll}s"
-        if autoscroll > 0:
-            if timeNow - self.timeThen > autoscroll:
-                if self.pageNow == 6:
-                    self.pageNow = 0
-                else:
-                    self.pageNow += 1
-                self.timeThen = timeNow
-        else:
-            self.pageNow = 0
+        # self.autoscrollLbl["text"] = f"Autoscroll : {autoscroll}s"
+        # if autoscroll > 0:
+        #     if timeNow - self.timeThen > autoscroll:
+        #         if self.pageNow == 6:
+        #             self.pageNow = 0
+        #         else:
+        #             self.pageNow += 1
+        #         self.timeThen = timeNow
+        # else:
+        #     self.pageNow = 0
             
         snapshot = self.ds.get_snapshot(self.pageNow)
         if snapshot:

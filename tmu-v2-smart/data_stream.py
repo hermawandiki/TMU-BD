@@ -214,10 +214,11 @@ class DataStream:
                          "Oil Pressure   : ", "Oil Level      : ", "K-Rated U      : ", "Derating U     : ", 
                          "K-Rated V      : ", "Derating V     : ", "K-Rated W      : ", "Derating W     : ",
                          "H2 Level (ppm) : ", "Moisture Level : ",
-                         "Unbalance UV   : ", "Unbalance VW   : ", "Unbalance UW   : ", "Efficiency     : "]
+                         "Unbalance UV   : ", "Unbalance VW   : ", "Unbalance UW   : ", "DI Status      : "]
         textPropVal = [" "]*59
         for i, key in enumerate(keyVal):
             textPropVal[i] = key + str(values[i+1])
+        textPropVal[57] = "DI Status      : [" + ",".join(f"{int(values[58] or 0) & 0xFFFF:016b}") + "]"
 
         textPropStat = [" "]*29
         keyStat = ["Volt. U-V stat : ", "Volt. V-W stat : ", "Volt. U-W stat : ", 

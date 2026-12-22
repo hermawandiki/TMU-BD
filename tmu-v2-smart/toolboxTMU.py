@@ -3,7 +3,6 @@ from threading import Timer, Lock
 import json
 import math
 import random
-import struct
 
 class parameter:
     def __init__(self, name, value, isWatched, highAlarm, lowAlarm, highTrip, lowTrip, status, trafoStat):
@@ -24,6 +23,13 @@ class parameter:
             sort_keys=True,
             indent=4)
     
+def find_tap(input_value, input_output_map):
+    sorted_data = sorted(input_output_map.items(), reverse=True, key=lambda x: x[1])
+    for output, max_input in sorted_data:
+        if input_value >= max_input:
+            return output
+    return 0 
+
 def initParameter(dataSet, inputData, trafoSetting, trafoData, tripSetting, dataLen):
     paramThreshold = [[None]*dataLen, [None]*dataLen, [None]*dataLen, [None]*dataLen]
     paramTrip = [None]*dataLen
@@ -188,46 +194,57 @@ def initParameter(dataSet, inputData, trafoSetting, trafoData, tripSetting, data
                     dataSet[i].trafoStat = 0
     return(dataSet)
 
-def dataParserPMxxxx(exhibitStat, getTemp, getVoltage, getCurrent, getPower, getFreq, getWh, getVARh, getTHDi, getTHDv, dataLen, CTratio, PTratio):
+def dataParser(exhibitStat, getTemp, getElect1, getElect2, getElect3, getH2, getMoist, dataLen, CTratio, PTratio):
     outputData = [0]*dataLen
     #parse getTemp
     try:
         outputData[36:39] = [(0 if member > 2400 else member/10) for member in getTemp.registers] #Busbar Temp
     except:
         pass
-    #parse getVoltage, getCurrent, getPower, getFreq, getWh, getVARh, getTHDi, getTHDv
+    #parse getElect1
     try:
         for i in range(0, 3):
-            outputData[i] = float32Handler(getVoltage.registers[(i*2)+8:(i*2)+10]) #Voltage Phase Neutral
-            outputData[i + 3] = float32Handler(getVoltage.registers[i*2:(i*2)+2]) #Voltage Phase Phase
-            outputData[i + 6] = float32Handler(getCurrent.registers[i*2:(i*2)+2]) #Current
-            outputData[i + 11] = float32Handler(getTHDv.registers[i*2:(i*2)+2]) #THD Voltage
-            outputData[i + 14] = float32Handler(getTHDi.registers[i*2:(i*2)+2]) #THD Current
-            outputData[i + 17] = float32Handler(getPower.registers[(i*2):(i*2)+2]) #Active Power (P)
-            outputData[i + 21] = float32Handler(getPower.registers[(i*2)+8:(i*2)+10]) #Reactive Power (Q)
-            outputData[i + 25] = float32Handler(getPower.registers[(i*2)+16:(i*2)+18]) #Apparent Power (S)
-            outputData[i + 29] = float4QHandler(getPower.registers[(i*2)+24:(i*2)+26]) #Power Factor (PF)
-        outputData[9] = (outputData[6] + outputData[7] + outputData[8])/3 #Average Current
-        outputData[10] = float32Handler(getCurrent.registers[6:8]) #Neutral Current
-        outputData[20] = float32Handler(getPower.registers[6:8]) #Total Active Power (Psig)
-        outputData[24] = float32Handler(getPower.registers[14:16]) #Total Reactive Power (Qsig)
-        outputData[28] = float32Handler(getPower.registers[22:24]) #Total Apparent Power (Ssig)
+            outputData[i] = (PTratio * getElect1.registers[i])/100 #Voltage Phase Neutral
+            outputData[i + 3] = (PTratio * getElect1.registers[i+3])/100 #Voltage Phase Phase
+            outputData[i + 6] = (CTratio * getElect1.registers[i+6])/1000 #Current
+            outputData[i + 29] = (signedInt16Handler(getElect1.registers[i+21]))/1000 #PF
+            outputData[i + 17] = (CTratio * PTratio * signedInt16Handler(getElect1.registers[i+15]))/10 #P
+            outputData[i + 21] = (CTratio * PTratio * signedInt16Handler(getElect1.registers[i+18]))/10 #Q
+        outputData[10] = (CTratio * getElect1.registers[9])/1000 #Neutral Current
+        outputData[20] = (CTratio * PTratio * (signedInt32Handler(getElect1.registers[10:12]))[0])/10 #Psig
+        outputData[24] = (CTratio * PTratio * (signedInt32Handler(getElect1.registers[12:14]))[0])/10 #Qsig
+        outputData[33] = (getElect1.registers[24])/100 #Frequency 
+        outputData[34] = (unsignedInt32Handler(getElect1.registers[25:27]))/10 #kWh
+        outputData[35] = (unsignedInt32Handler(getElect1.registers[27:]))/10 #kVARh
         outputData[32] = (outputData[29] + outputData[30] + outputData[31])/3 #Average PF
-        outputData[33] = float32Handler(getFreq.registers[0:2]) #Frequency
-        outputData[34] = int64Handler(getWh.registers[0:5]) #kWh
-        outputData[35] = int64Handler(getVARh.registers[0:5]) #kVARh
+        outputData[9] = (outputData[6] + outputData[7] + outputData[8])/3 #Average Current
         outputData[53] = abs(outputData[0] - outputData[1]) #Gap Voltage Un-Vn
         outputData[54] = abs(outputData[1] - outputData[2]) #Gap Voltage Vn-Wn
         outputData[55] = abs(outputData[0] - outputData[2]) #Gap Voltage Un-Wn
     except:
         pass
-    #parse getH2 and getMoist
+    #parse getElect2
     try:
-        outputData[51] = 0
-        outputData[52] = 0
-        outputData[39] = 0
+        for i in range(0, 3):
+            outputData[i + 25] = (CTratio * PTratio * (getElect2.registers[i])/10) #S
+        outputData[28] = (CTratio * PTratio * (unsignedInt32Handler(getElect2.registers[3:]))/10) #Ssig
     except:
         pass
+    #parse getElect3
+    try:
+        for i in range(0, 3):
+            outputData[i + 11] = (getElect3.registers[i])/10 #THD Voltage
+            outputData[i + 14] = (getElect3.registers[i+3])/10 #THD Current
+    except:
+        pass
+    #parse getH2 and getMoist
+    try:
+        outputData[51] = getH2.registers[0] #H2 ppm
+        outputData[52] = getMoist.registers[2] #Water Content ppm
+        outputData[39] = (getMoist.registers[0])/10 #Top Oil Temp.
+    except:
+        pass
+    
     #Exhibition only
     if exhibitStat:
         outputData = randomify(dataLen)
@@ -236,14 +253,14 @@ def dataParserPMxxxx(exhibitStat, getTemp, getVoltage, getCurrent, getPower, get
 
 def randomify(dataLen):
     outputData = [0]*dataLen
-    # Randomify getTemp
+    #randomify getTemp
     try:
         outputData[36] = (random.randint(3500, 4200))/100
         outputData[37] = (random.randint(3500, 4200))/100
-        outputData[38] = (random.randint(3500, 4200))/100
+        outputData[38] = (random.randint(3500, 4200))/100 #busbar Temp
     except:
         pass
-    # Randomify getElect1
+    #randomify getElect1
     try:
         for i in range(0, 3):
             outputData[i] = (random.randint(21750, 23050))/100 #Voltage Phase Neutral
@@ -252,6 +269,7 @@ def randomify(dataLen):
             outputData[i + 29] = (random.randint(900, 1000))/1000 #PF
             outputData[i + 17] = outputData[i + 3] * outputData[i + 6] * outputData[i + 29] #P
             outputData[i + 21] = outputData[i + 3] * outputData[i + 6] * math.sin(math.acos(outputData[i + 29])) #Q
+        #outputData[10] = math.sqrt(math.pow(outputData[6], 2) + math.pow(outputData[7], 2) + math.pow(outputData[8], 2) - outputData[6]*outputData[7] - outputData[7]*outputData[8] - outputData[6]*outputData[8]) #Neutral Current
         outputData[10] = (random.randint(4920, 10000))/1000
         outputData[20] = outputData[17] + outputData[18] + outputData[19] #Psig
         outputData[24] = outputData[21] + outputData[22] + outputData[23]  #Qsig
@@ -287,18 +305,18 @@ def randomify(dataLen):
         pass
     return outputData
 
-def harmonicParserPMxxxx(getHarmA, getHarmB, getHarmC):
-    try: 
-        inputList = [getHarmA, getHarmB, getHarmC]
-        outputList = [[], [], []]
+def harmonicParser(inputArg):
+    try:
+        inputList = [inputArg.registers[0:30], inputArg.registers[30:60], inputArg.registers[60:]]
+        outputList = [[0]*15, [0]*15, [0]*15]
+        harmIndex = 0
         for i in range(0, 3):
-            registers = inputList[i].registers
-            for j in range(15):
-                index = j * 6
-                value = float32Handler(registers[index:index + 2])
-                if math.isnan(value):
-                    value = 0.0
-                outputList[i].append(value)
+            for j in range(0, len(outputList[i])):
+                if j % 2 == 1:
+                    outputList[i][harmIndex] = (inputList[i][j])/10
+                    harmIndex = harmIndex + 1
+            harmIndex = 0
+            outputList[i].insert(0, 100)
     except:
         outputList = [[0]*16, [0]*16, [0]*16]
     return outputList
@@ -352,34 +370,6 @@ def unsignedInt32Handler(dataset):
         while len(hexData[i]) < 4: hexData[i] = "0" + hexData[i]
     tempData = int((hexData[1] + hexData[0]),16)
     return tempData
-
-def float32Handler(registers):
-    if len(registers) != 2:
-        raise ValueError("FLOAT32 butuh 2 register cak...")
-    raw = (registers[0] << 16) | registers[1]
-    return struct.unpack(">f", raw.to_bytes(4, byteorder="big"))[0]
-
-def int64Handler(registers):
-    if len(registers) != 4:
-        raise ValueError("INT64 butuh 4 register cak...")
-    raw = 0
-    for register in registers:
-        raw = (raw << 16) | register
-    if raw & (1 << 63):
-        raw -= 1 << 64
-    return raw
-
-def float4QHandler(registers):
-    reg_val = float32Handler(registers)
-    if reg_val > 1:
-        pf_val = 2 - reg_val
-    elif reg_val < -1:
-        pf_val = -2 - reg_val
-    elif abs(reg_val) == 1:
-        pf_val = reg_val
-    else:
-        pf_val = reg_val
-    return pf_val
 
 def binaryToDecimal(binaryList):
     decimal = 0

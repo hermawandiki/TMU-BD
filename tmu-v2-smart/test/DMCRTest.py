@@ -3,7 +3,8 @@ from pymodbus.client import ModbusSerialClient
 from time import sleep
 
 client = ModbusSerialClient(method='rtu', port='/dev/ttyACM0', baudrate=9600)
-slave_id = 13
+dmcr_id = 13
+adam_id = 14
 loop = False
 
 def signedInt16Handler(data):
@@ -15,7 +16,7 @@ def signedInt16Handler(data):
     return data - 65536 if data >= 32768 else data
 
 def testBatch():
-    getDMCR = client.read_holding_registers(0x1301, 4, slave = slave_id)
+    getDMCR = client.read_holding_registers(0x1301, 4, slave = dmcr_id)
     try:
         DMCRval = getDMCR.registers
     except:
@@ -35,11 +36,14 @@ def testBatch():
     elif oilLevelAlarm == 0 and oilLevelTrip == 0:
         oilStat = 3 # SAFE
 
+    getADAM = client.read_coils(0, 16, slave = adam_id)
+
     print(f"Oil Level Alarm  = {oilLevelAlarm}")
     print(f"Oil Level Trip   = {oilLevelTrip}")
     print(f"Oil Level Status = {oilStat}")
     print(f"Oil Temperature  = {analogIn1}")
     print(f"Oil Pressure     = {analogIn2}")
+    print(f"ADAM Coils       = {getADAM.bits}")
     print("~~~")
 
 if loop:

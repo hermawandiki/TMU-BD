@@ -161,6 +161,7 @@ class App:
             self.main_screen.prog4Lbl['text'] = "Running" if self.progStat[3] else "Stop"
             self.main_screen.stopBtn4['state'] = 'normal' if self.progStat[3] else 'disabled'
 
+
         except Exception as e:
             logging.error(f"Error in update_tk: {e}")
 
@@ -248,6 +249,7 @@ class App:
                 self.proc4.terminate()
         except Exception as e:
             logging.error(f"Error during terminate_procs: {e}")
+
 
 if __name__ == "__main__":
     try:

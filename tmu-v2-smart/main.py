@@ -250,7 +250,6 @@ class App:
         except Exception as e:
             logging.error(f"Error during terminate_procs: {e}")
 
-
 if __name__ == "__main__":
     try:
         logging.info("Starting App")

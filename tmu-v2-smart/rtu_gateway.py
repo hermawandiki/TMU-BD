@@ -1,4 +1,3 @@
-"""Gateway Modbus TCP ke RTU untuk Linux. Hanya memakai pustaka standar."""
 from pathlib import Path
 from contextlib import ExitStack
 import json, fcntl, os, select, socketserver, struct, threading, tty, time, datetime

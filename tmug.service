@@ -1,0 +1,17 @@
+[Unit]
+Description=TMU Gateway
+
+[Service]
+User=pi
+Environment=DISPLAY=:0
+ExecStart=/usr/bin/python3 /home/pi/tmu-gateway-v1/main.py
+Restart=always
+RestartSec=10s
+KillMode=process
+TimeoutSec=infinity
+StandardOutput=journal
+StandardError=journal
+Environtment=PYTHONBUFFERED=1
+
+[Install]
+WantedBy=graphical.target

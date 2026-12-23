@@ -1,14 +1,9 @@
-import asyncio
-import signal
+import asyncio, signal, logging, mysql.connector, datetime, sys
+import tkinter as tk
 from pymodbus.datastore import ModbusSequentialDataBlock, ModbusSlaveContext, ModbusServerContext
 from pymodbus.server import StartAsyncTcpServer
 from pymodbus.device import ModbusDeviceIdentification
-import logging
-import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
-import threading
-import mysql.connector
-import datetime, sys
 from toolboxTMU import efficiencyParser
 
 debugMsg = False
